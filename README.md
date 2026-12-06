@@ -108,7 +108,7 @@ Install a **pinned** mirror of [Superpowers](https://github.com/obra/superpowers
 
 ## Status
 
-v0.1, built from the framework spec. Next: the Jenkins `harness-gate` stage, Bitbucket merge checks, Jira workflow validators, and the request pack for support teams.
+v0.1, built from the framework spec. See [HANDOVER.md](HANDOVER.md) for decisions, what is tested, and next steps.
 
 ## Develop
 
