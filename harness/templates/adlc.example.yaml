@@ -1,0 +1,42 @@
+# adlc.yaml — copy to the root of each product repo and fill in.
+# Tokens are never stored here: set JIRA_TOKEN, BITBUCKET_TOKEN, CONFLUENCE_TOKEN
+# (personal access tokens) in your environment or in Jenkins credentials.
+
+jira:
+  base_url: https://jira.example.com
+  project: ABC
+  # Map the harness's logical names to your Jira field ids.
+  # Find ids with: GET /rest/api/2/field
+  fields:
+    epic_link: customfield_10008
+    acceptance_criteria: customfield_10101
+    test_plan: customfield_10102
+    data_points: customfield_10103
+    code_areas: customfield_10104
+    overlap_check: customfield_10105
+    risk_class: customfield_10106
+    dor_confirmed_by: customfield_10107
+    repro_steps: customfield_10108
+    expected_behaviour: customfield_10109
+
+bitbucket:
+  base_url: https://bitbucket.example.com
+  project: ABC
+  repo: my-agent
+
+confluence:
+  base_url: https://confluence.example.com
+
+# Bitbucket usernames per role, used by `adlc gate` to check approvals by risk class.
+roles:
+  tech_lead: [jdoe]
+  lead_data_scientist: [asmith]
+
+risk:
+  map: risk-map.yaml         # optional; defaults are built in (see `adlc template risk-map.example`)
+  thresholds:
+    low_max_lines: 100
+    medium_max_lines: 400
+    medium_max_files: 8
+
+dictionary_dir: data/dictionary

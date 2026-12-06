@@ -1,0 +1,90 @@
+# risk-map.yaml — optional, at the product repo root. These are the built-in defaults.
+# Any section you define here replaces the default section of the same name.
+# high / medium rules: pattern, reason, optional reviewer (lead_data_scientist routes
+# the review to the eval owner). Unmatched source files are "standard": low if small
+# and tested, medium otherwise.
+high:
+- pattern: '**/prompts/**'
+  reason: prompt change
+  reviewer: lead_data_scientist
+- pattern: '**/*.prompt'
+  reason: prompt change
+  reviewer: lead_data_scientist
+- pattern: '**/*.prompt.*'
+  reason: prompt change
+  reviewer: lead_data_scientist
+- pattern: '**/agent.py'
+  reason: ADK agent definition
+  reviewer: lead_data_scientist
+- pattern: '**/agents/**'
+  reason: ADK agent definition
+  reviewer: lead_data_scientist
+- pattern: '**/tools/**'
+  reason: agent tool definition
+  reviewer: lead_data_scientist
+- pattern: '**/model_config*'
+  reason: model or parameters
+  reviewer: lead_data_scientist
+- pattern: '**/auth/**'
+  reason: authentication or permissions
+- pattern: '**/secrets/**'
+  reason: secrets handling
+- pattern: '**/migrations/**'
+  reason: schema migration (data contract)
+- pattern: Jenkinsfile
+  reason: CI pipeline
+- pattern: '**/Jenkinsfile*'
+  reason: CI pipeline
+- pattern: infra/**
+  reason: infrastructure
+- pattern: deploy/**
+  reason: deployment config
+- pattern: '**/Dockerfile*'
+  reason: deployment config
+- pattern: .claude/**
+  reason: harness or agent config
+- pattern: .opencode/**
+  reason: harness or agent config
+- pattern: AGENTS.md
+  reason: harness or agent config
+- pattern: CLAUDE.md
+  reason: harness or agent config
+- pattern: CONSTITUTION.md
+  reason: repo constitution
+- pattern: risk-map.yaml
+  reason: harness config
+- pattern: adlc.yaml
+  reason: harness config
+- pattern: CODEOWNERS
+  reason: harness config
+medium:
+- pattern: pyproject.toml
+  reason: dependency change (check for major upgrades)
+- pattern: requirements*.txt
+  reason: dependency change (check for major upgrades)
+- pattern: evals/**
+  reason: eval cases
+  reviewer: lead_data_scientist
+- pattern: '**/evals/**'
+  reason: eval cases
+  reviewer: lead_data_scientist
+low:
+- docs/**
+- '**/*.md'
+- tests/**
+- '**/test_*.py'
+- '**/*_test.py'
+- config/dev/**
+tests:
+- tests/**
+- '**/test_*.py'
+- '**/*_test.py'
+- '**/conftest.py'
+generated:
+- '**/*.lock'
+- uv.lock
+- poetry.lock
+- '**/__snapshots__/**'
+- '**/*.min.js'
+dictionary:
+- data/dictionary/**

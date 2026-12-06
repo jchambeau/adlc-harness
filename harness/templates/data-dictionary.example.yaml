@@ -1,0 +1,27 @@
+# data/dictionary/<domain>.yaml — one file per domain, validated by `adlc dict validate`.
+# Contract keys (type, admissible_values, range, pattern, nullable, unit): changing or
+# removing them makes the PR high risk. Adding a datapoint is low risk.
+datapoints:
+  - name: customer_segment
+    definition: Commercial segment used for pricing
+    type: enum
+    admissible_values: [retail, sme, corporate]
+    nullable: false
+    input_source: CRM daily extract
+    golden_source: CRM (link the Collibra asset when known)
+    owner: Data consultant
+    pii: false
+    status: confirmed
+
+  - name: loan_amount
+    definition: Requested loan amount at application time
+    type: decimal
+    unit: EUR
+    range: {min: 0, max: 5000000}
+    nullable: false
+    input_source: Test xls on S3 (temporary)
+    golden_source: Loan origination system
+    owner: Data consultant
+    pii: false
+    status: hypothesis
+    hypothesis_id: H-01   # prod source to confirm before go-live

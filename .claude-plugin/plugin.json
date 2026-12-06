@@ -1,0 +1,7 @@
+{
+  "name": "adlc-harness",
+  "version": "0.1.0",
+  "description": "Delivery guardrails for agentic squads: framing, Definition of Ready, data dictionary, overlap and bug triage, PR risk classification, go-live checks.",
+  "author": { "name": "ADLC harness team" },
+  "keywords": ["delivery", "jira", "bitbucket", "confluence", "governance"]
+}

@@ -1,0 +1,352 @@
+"""`adlc` command line: the same checks for agents (locally) and Jenkins (in CI).
+
+Exit codes: 0 = pass, 1 = gate fails, 2 = usage or setup error.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from . import config as config_mod
+from . import dictionary, dor, gitdiff, globs, overlap, page, risk
+
+
+def _emit(obj, fmt: str, text: str) -> None:
+    print(json.dumps(obj, indent=2, default=str) if fmt == "json" else text)
+
+
+def _load_json(path: str):
+    return json.loads(Path(path).read_text())
+
+
+def _branch(root: Path) -> str:
+    try:
+        return subprocess.run(["git", "-C", str(root), "symbolic-ref", "--short", "-q", "HEAD"],
+                              capture_output=True, text=True, check=True).stdout.strip()
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return ""
+
+
+# ---------- risk ----------
+
+def cmd_risk(a, cfg) -> int:
+    changes = gitdiff.changed_files(cfg.root, a.base, a.head)
+    declared, predicted = (a.declared or None), a.predicted
+    if a.issue_file or a.ticket:
+        issue = _load_json(a.issue_file) if a.issue_file else _jira(cfg).issue(a.ticket)
+        declared = declared or dor.code_areas(issue, cfg.jira_fields) or []
+        predicted = predicted or dor.field(issue, "risk_class", cfg.jira_fields) or None
+
+    base_ref = gitdiff.merge_base(cfg.root, a.base, a.head)
+    dict_globs = cfg.risk_map.get("dictionary", [])
+    diffs = [
+        dictionary.diff(gitdiff.show(cfg.root, base_ref, c.path), gitdiff.show(cfg.root, a.head, c.path))
+        for c in changes if globs.match_any(c.path, dict_globs) and c.path.endswith((".yaml", ".yml"))
+    ]
+    eval_report = _load_json(a.eval_report) if a.eval_report and Path(a.eval_report).exists() else None
+    res = risk.classify(changes, cfg, declared, dictionary.merge(diffs) if diffs else None,
+                        eval_report, predicted)
+
+    if a.format == "insights":
+        print(json.dumps(insights_report(res), indent=2))
+    else:
+        _emit(res.to_dict(), a.format, risk.summary(res))
+    if a.out:
+        Path(a.out).write_text(json.dumps(res.to_dict(), indent=2, default=str))
+    return 1 if res.failures else 0
+
+
+def insights_report(res: risk.RiskResult, gate_missing: list[str] | None = None) -> dict:
+    """Bitbucket Data Center Code Insights report body (merge check: must PASS)."""
+    missing = gate_missing if gate_missing is not None else res.failures
+    need = res.required_approvals()
+    details = "; ".join(missing) if missing else (
+        "Low risk: merges automatically when green (Show). A sample is reviewed after merge."
+        if res.level == "low" else "Approvals match the risk class.")
+    return {
+        "title": "ADLC harness gate",
+        "reporter": "adlc-harness",
+        "result": "FAIL" if missing else "PASS",
+        "details": details[:2000],
+        "data": [
+            {"title": "Risk class", "type": "TEXT", "value": res.level.upper()},
+            {"title": "Merge mode", "type": "TEXT", "value": res.merge_mode},
+            {"title": "Lines counted", "type": "NUMBER", "value": res.lines_counted},
+            {"title": "Files counted", "type": "NUMBER", "value": res.files_counted},
+            {"title": "Approvals needed", "type": "NUMBER", "value": need["count"]},
+            {"title": "Must include", "type": "TEXT",
+             "value": ", ".join(need["roles"]).replace("_", " ") or "-"},
+        ],
+    }
+
+
+def cmd_gate(a, cfg) -> int:
+    data = _load_json(a.risk_json)
+    res = risk.RiskResult(
+        level=data["level"],
+        reasons=[risk.Reason(**r) for r in data.get("reasons", [])],
+        failures=data.get("failures", []),
+        lines_counted=data.get("lines_counted", 0),
+        files_counted=data.get("files_counted", 0),
+    )
+    approvers = [x for x in (a.approvers or "").split(",") if x]
+    bb = None
+    if a.pr:
+        bb = _bitbucket(cfg)
+        pr = bb.pr(a.pr)
+        approvers = bb.approvers(pr)
+    ok, missing = risk.gate(res, approvers, cfg.roles)
+    report = insights_report(res, missing)
+    if a.format == "insights":
+        print(json.dumps(report, indent=2))
+    else:
+        _emit({"passes": ok, "missing": missing, "approvers": approvers}, a.format,
+              ("PASS" if ok else "FAIL") + "".join(f"\n  - {m}" for m in missing))
+    if bb and a.publish_commit:
+        bb.put_insights_report(a.publish_commit, "adlc-harness-gate", report)
+    if bb and ok and a.merge_if_low and res.level == "low":
+        bb.merge(a.pr, pr["version"])
+        print(f"Merged PR {a.pr} (low risk, Show).")
+    return 0 if ok else 1
+
+
+# ---------- Definition of Ready ----------
+
+def cmd_dor(a, cfg) -> int:
+    issue = _load_json(a.issue_file) if a.issue_file else _jira(cfg).issue(a.ticket)
+    problems = dor.check(issue, cfg.jira_fields)
+    key = issue.get("key", a.ticket or "issue")
+    _emit({"key": key, "ready": not problems, "problems": problems}, a.format,
+          f"{key}: READY" if not problems else f"{key}: NOT READY" + "".join(f"\n  - {p}" for p in problems))
+    return 0 if not problems else 1
+
+
+# ---------- data dictionary ----------
+
+def cmd_dict(a, cfg) -> int:
+    if a.action == "validate":
+        errors = dictionary.validate_dir(cfg.root, cfg.dictionary_dir)
+        _emit({"valid": not errors, "errors": errors}, a.format,
+              "Dictionary valid." if not errors else "Dictionary errors:" + "".join(f"\n  - {e}" for e in errors))
+        return 0 if not errors else 1
+    changes = gitdiff.changed_files(cfg.root, a.base, "HEAD")
+    base_ref = gitdiff.merge_base(cfg.root, a.base, "HEAD")
+    diffs = {
+        c.path: dictionary.diff(gitdiff.show(cfg.root, base_ref, c.path), gitdiff.show(cfg.root, "HEAD", c.path))
+        for c in changes if globs.match_any(c.path, cfg.risk_map.get("dictionary", []))
+    }
+    merged = dictionary.merge(list(diffs.values()))
+    text = (f"added: {merged.added}\nremoved: {merged.removed}\n"
+            f"contract changed: {merged.contract_changed}\nmetadata changed: {merged.metadata_changed}")
+    _emit(merged.__dict__, a.format, text)
+    return 0
+
+
+# ---------- overlap and claims ----------
+
+def cmd_overlap(a, cfg) -> int:
+    me = a.ticket or overlap.current_ticket(_branch(cfg.root))
+    mine = a.areas
+    tickets = _load_json(a.tickets_file) if a.tickets_file else None
+    if not mine:
+        issue = _load_json(a.issue_file) if a.issue_file else _jira(cfg).issue(me)
+        mine = dor.code_areas(issue, cfg.jira_fields)
+    if not mine:
+        print("No code areas declared: declare them on the ticket first.", file=sys.stderr)
+        return 2
+    if tickets is None:
+        tickets = _jira(cfg).in_progress_with_areas()
+    prs = _load_json(a.prs_file) if a.prs_file else (None if a.no_prs else _open_prs(cfg))
+    found = overlap.find_overlaps(mine, tickets, prs, me)
+    lines = [f"{o.kind} {o.other} ({o.owner or 'unassigned'}): {', '.join(o.shared)}" for o in found]
+    _emit([o.__dict__ for o in found], a.format,
+          "No overlap found." if not found else "Possible overlaps:\n  " + "\n  ".join(lines))
+    return 0  # v1 alerts, it does not block
+
+
+def _open_prs(cfg) -> dict[str, dict]:
+    bb = _bitbucket(cfg)
+    out = {}
+    for pr in bb.open_prs():
+        out[f"PR-{pr['id']}"] = {
+            "files": bb.pr_files(pr["id"]),
+            "owner": pr.get("author", {}).get("user", {}).get("name", ""),
+            "ticket": overlap.current_ticket(pr.get("fromRef", {}).get("displayId", "") + " " + pr.get("title", "")),
+        }
+    return out
+
+
+def cmd_claims(a, cfg) -> int:
+    if a.action == "refresh":
+        tickets = _load_json(a.tickets_file) if a.tickets_file else _jira(cfg).in_progress_with_areas()
+        if not a.include_todo:
+            todo = {"to do", "open", "backlog", "selected for development", "ready"}
+            tickets = {k: v for k, v in tickets.items() if v.get("status", "").lower() not in todo}
+        path = overlap.write_claims(cfg.root, tickets)
+        print(f"{len(tickets)} claims written to {path.relative_to(cfg.root)}")
+        return 0
+    me = a.me or overlap.current_ticket(_branch(cfg.root))
+    hits = overlap.claimed_by_others(cfg.root, a.path, me)
+    out = [{"ticket": t, "owner": o, "area": ar} for t, o, ar in hits]
+    _emit(out, a.format, "No claim." if not hits else "\n".join(
+        f"{a.path} is claimed by {t} ({o or 'unassigned'}) via '{ar}'" for t, o, ar in hits))
+    return 0
+
+
+# ---------- project page ----------
+
+def cmd_page(a, cfg) -> int:
+    text = Path(a.file).read_text() if a.file else _confluence(cfg).page_storage(a.page_id)
+    problems = page.check(page.parse(text), a.gate)
+    _emit({"gate": a.gate, "passes": not problems, "problems": problems}, a.format,
+          f"{a.gate.upper()}: PASS" if not problems else f"{a.gate.upper()}: FAIL" + "".join(f"\n  - {p}" for p in problems))
+    return 0 if not problems else 1
+
+
+# ---------- templates ----------
+
+TEMPLATES = Path(__file__).resolve().parent / "templates"
+
+
+def cmd_template(a, cfg) -> int:
+    names = sorted(p.stem if not p.name.endswith(".example.yaml") else p.name[:-5] for p in TEMPLATES.iterdir())
+    if not a.name:
+        print("Templates (print one with `adlc template NAME`, or copy with --to PATH):")
+        for n in names:
+            print(f"  {n}")
+        return 0
+    matches = [p for p in TEMPLATES.iterdir() if p.name == a.name or p.name.rsplit(".", 1)[0] == a.name]
+    if not matches:
+        print(f"No template '{a.name}'. Available: {', '.join(names)}", file=sys.stderr)
+        return 2
+    text = matches[0].read_text()
+    if a.to:
+        dest = Path(a.to)
+        if dest.exists() and not a.force:
+            print(f"{dest} exists; use --force to overwrite.", file=sys.stderr)
+            return 2
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(text)
+        print(f"Wrote {dest}")
+    else:
+        print(text, end="")
+    return 0
+
+
+# ---------- clients ----------
+
+def _jira(cfg):
+    from .clients import Jira
+    return Jira(cfg)
+
+
+def _bitbucket(cfg):
+    from .clients import Bitbucket
+    return Bitbucket(cfg)
+
+
+def _confluence(cfg):
+    from .clients import Confluence
+    return Confluence(cfg)
+
+
+# ---------- parser ----------
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="adlc", description=__doc__)
+    p.add_argument("--root", help="product repo root (default: nearest adlc.yaml or git root)")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    def fmt(sp, extra=()):
+        sp.add_argument("--format", choices=("text", "json", *extra), default="text")
+
+    s = sub.add_parser("risk", help="classify the current branch's changes (G3)")
+    s.add_argument("--base", default=os.environ.get("ADLC_BASE", "origin/main"))
+    s.add_argument("--head", default="HEAD")
+    s.add_argument("--ticket", help="Jira key: read declared code areas and predicted class")
+    s.add_argument("--issue-file", help="Jira issue JSON instead of --ticket")
+    s.add_argument("--declared", action="append", help="declared code area glob (repeatable)")
+    s.add_argument("--predicted", choices=risk.LEVELS)
+    s.add_argument("--eval-report", help="JSON with regression_pass_rate and capability_delta")
+    s.add_argument("--out", help="also write the JSON result here (for `adlc gate`)")
+    fmt(s, ("insights",))
+    s.set_defaults(fn=cmd_risk)
+
+    s = sub.add_parser("gate", help="do the approvals match the risk class? (G3 merge check)")
+    s.add_argument("--risk-json", required=True)
+    s.add_argument("--approvers", help="comma-separated usernames (or use --pr)")
+    s.add_argument("--pr", type=int, help="Bitbucket PR id: read approvers from it")
+    s.add_argument("--publish-commit", help="post the Code Insights report on this commit")
+    s.add_argument("--merge-if-low", action="store_true", help="merge the PR when low risk and passing")
+    fmt(s, ("insights",))
+    s.set_defaults(fn=cmd_gate)
+
+    s = sub.add_parser("dor", help="Definition of Ready on a Jira ticket (G2)")
+    g = s.add_mutually_exclusive_group(required=True)
+    g.add_argument("--ticket")
+    g.add_argument("--issue-file")
+    fmt(s)
+    s.set_defaults(fn=cmd_dor)
+
+    s = sub.add_parser("dict", help="data dictionary: validate, or diff against a base")
+    s.add_argument("action", choices=("validate", "diff"))
+    s.add_argument("--base", default=os.environ.get("ADLC_BASE", "origin/main"))
+    fmt(s)
+    s.set_defaults(fn=cmd_dict)
+
+    s = sub.add_parser("overlap", help="other tickets and open PRs touching the same code")
+    s.add_argument("--ticket")
+    s.add_argument("--issue-file")
+    s.add_argument("--areas", nargs="*", help="code areas to check instead of the ticket's")
+    s.add_argument("--tickets-file", help="offline: JSON key -> {areas, owner}")
+    s.add_argument("--prs-file", help="offline: JSON id -> {files, owner, ticket}")
+    s.add_argument("--no-prs", action="store_true")
+    fmt(s)
+    s.set_defaults(fn=cmd_overlap)
+
+    s = sub.add_parser("claims", help="file claims of In Progress tickets (read by editing hooks)")
+    s.add_argument("action", choices=("refresh", "check"))
+    s.add_argument("path", nargs="?")
+    s.add_argument("--me", help="your ticket key (default: from the branch name)")
+    s.add_argument("--tickets-file")
+    s.add_argument("--include-todo", action="store_true")
+    fmt(s)
+    s.set_defaults(fn=cmd_claims)
+
+    s = sub.add_parser("page", help="check the project Confluence page at G0, G1 or G4")
+    s.add_argument("action", choices=("check",))
+    s.add_argument("--gate", choices=("g0", "g1", "g4"), required=True)
+    g = s.add_mutually_exclusive_group(required=True)
+    g.add_argument("--page-id")
+    g.add_argument("--file")
+    fmt(s)
+    s.set_defaults(fn=cmd_page)
+
+    s = sub.add_parser("template", help="print or copy a template (Confluence page, tickets, dictionary, config)")
+    s.add_argument("name", nargs="?")
+    s.add_argument("--to", help="write it to this path instead of printing")
+    s.add_argument("--force", action="store_true")
+    s.set_defaults(fn=cmd_template)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    if args.cmd == "claims" and args.action == "check" and not args.path:
+        print("claims check needs a file path", file=sys.stderr)
+        return 2
+    cfg = config_mod.load(Path(args.root) if args.root else None)
+    try:
+        return args.fn(args, cfg)
+    except subprocess.CalledProcessError as exc:
+        print(f"git failed: {exc.stderr.strip()}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

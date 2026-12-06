@@ -1,0 +1,12 @@
+{
+  "name": "adlc-harness-marketplace",
+  "description": "ADLC harness for agentic delivery squads",
+  "owner": { "name": "ADLC harness team" },
+  "plugins": [
+    {
+      "name": "adlc-harness",
+      "source": "./",
+      "description": "Skills, editing-time claim hooks and gate checks for the ADLC lifecycle (G0 to G4)."
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "suite": "evals/",
+  "regression_pass_rate": 1.0,
+  "capability_delta": 0.02,
+  "cases_run": 48,
+  "notes": "Written by the squad's eval runner; read by `adlc risk --eval-report`. regression_pass_rate below 0.98 fails the build; a negative capability_delta raises the class to medium."
+}
