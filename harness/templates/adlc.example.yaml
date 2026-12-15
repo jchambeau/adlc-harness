@@ -31,9 +31,16 @@ confluence:
 roles:
   tech_lead: [jdoe]
   lead_data_scientist: [asmith]
+  # Accounts agents run under (CI review, headless fixes). Their approvals never count,
+  # and a PR they open needs one human approval even when it is low risk.
+  agents: [svc-claude]
+
+plans_dir: plans             # where plan-ticket commits plans/KEY.md
 
 risk:
   map: risk-map.yaml         # optional; defaults are built in (see `adlc template risk-map.example`)
+  require_plan_above_low: true    # medium and high PRs fail without plans/KEY.md
+  require_review_for_show: true   # low risk auto-merges only with an AI review report (zero Important)
   thresholds:
     low_max_lines: 100
     medium_max_lines: 400

@@ -3,6 +3,7 @@
 # high / medium rules: pattern, reason, optional reviewer (lead_data_scientist routes
 # the review to the eval owner). Unmatched source files are "standard": low if small
 # and tested, medium otherwise.
+# plans: ticket plans (plans/KEY.md), never counted in the PR size.
 high:
 - pattern: '**/prompts/**'
   reason: prompt change
@@ -57,6 +58,8 @@ high:
   reason: harness config
 - pattern: CODEOWNERS
   reason: harness config
+- pattern: REVIEW.md
+  reason: AI review policy
 medium:
 - pattern: pyproject.toml
   reason: dependency change (check for major upgrades)
@@ -88,3 +91,5 @@ generated:
 - '**/*.min.js'
 dictionary:
 - data/dictionary/**
+plans:
+- plans/**

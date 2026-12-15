@@ -1,5 +1,5 @@
 {
-  "description": "ADLC harness: warn before editing files claimed by another ticket in progress, and refresh claims at session start.",
+  "description": "ADLC harness: warn before editing files claimed by another ticket in progress, block edits to committed tests during bug fixes, and refresh claims at session start.",
   "hooks": {
     "PreToolUse": [
       {
@@ -8,7 +8,17 @@
           {
             "type": "command",
             "command": "python3",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/claim_check.py"],
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/claim_check.py"
+            ],
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "python3",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/test_guard.py"
+            ],
             "timeout": 10
           }
         ]
@@ -21,7 +31,9 @@
           {
             "type": "command",
             "command": "sh",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/refresh_claims.sh"],
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/refresh_claims.sh"
+            ],
             "timeout": 5
           }
         ]

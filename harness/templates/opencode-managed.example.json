@@ -1,0 +1,36 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "_comment": [
+    "ADLC harness: opencode equivalent of managed-settings.example.json (opencode V2 config).",
+    "Deploy as /etc/opencode/opencode.json (Linux), /Library/Application Support/opencode/opencode.json (macOS) or by MDM; managed config outranks user and project config.",
+    "Policies only tighten and never prompt; permissions are ordered rules, last match wins.",
+    "opencode has no OS sandbox or credential stripping like Claude Code's: run agents in a container with no production credentials.",
+    "The harness plugins (claims, test guard) are not enforced by policy: check with support how to make them mandatory. The same checks run again in Jenkins.",
+    "Check every key against the opencode version you pin (policy actions need 2.2.3 or newer), and remove this _comment key."
+  ],
+  "permissions": [
+    { "action": "read", "resource": "*", "effect": "allow" },
+    { "action": "read", "resource": "*.env", "effect": "deny" },
+    { "action": "read", "resource": "*.env.*", "effect": "deny" },
+    { "action": "read", "resource": "secrets/*", "effect": "deny" },
+    { "action": "external_directory", "resource": "*", "effect": "ask" },
+    { "action": "shell", "resource": "*", "effect": "ask" },
+    { "action": "shell", "resource": "git status *", "effect": "allow" },
+    { "action": "shell", "resource": "git diff *", "effect": "allow" },
+    { "action": "shell", "resource": "git log *", "effect": "allow" },
+    { "action": "shell", "resource": "adlc *", "effect": "allow" },
+    { "action": "shell", "resource": "pytest *", "effect": "allow" }
+  ],
+  "policies": [
+    { "action": "tool.use", "resource": "shell:curl *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:wget *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git push --force *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:*deploy* prod*", "effect": "deny" },
+    { "action": "tool.use", "resource": "edit:*.env", "effect": "deny" },
+    { "action": "tool.use", "resource": "webfetch:*", "effect": "deny" },
+    { "action": "mcp.use", "resource": "*", "effect": "deny" },
+    { "action": "mcp.use", "resource": "<approved jira mcp name>", "effect": "allow" },
+    { "action": "mcp.use", "resource": "<approved bitbucket mcp name>", "effect": "allow" },
+    { "action": "mcp.use", "resource": "<approved confluence mcp name>", "effect": "allow" }
+  ]
+}

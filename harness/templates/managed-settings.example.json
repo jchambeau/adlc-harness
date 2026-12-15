@@ -1,0 +1,76 @@
+{
+  "_comment": [
+    "ADLC harness: Claude Code managed settings for squads. A starting point to tailor with security and support, not to copy.",
+    "Deployed by the platform team (MDM, admin console or /etc/claude-code/managed-settings.json on Linux); engineers cannot override it.",
+    "Based on the worked example in Anthropic's AI-Native SDLC Playbook (Sep 2026). Check every key against code.claude.com/docs/en/settings for the version you pin, and remove this _comment key.",
+    "allowManagedHooksOnly turns plugin hooks off, so the harness hooks are declared here and call the adlc CLI from PATH.",
+    "Replace <bitbucket-host>, <pypi-mirror>, <marketplace repo> and the version floor."
+  ],
+  "permissions": {
+    "deny": [
+      "Read(.env*)",
+      "Read(./secrets/**)",
+      "Read(**/*.pem)",
+      "Read(**/*.p12)",
+      "Bash(curl *)",
+      "Bash(wget *)",
+      "Bash(git push --force*)",
+      "Bash(git push * main*)",
+      "Bash(*deploy* prod*)",
+      "Bash(*deploy* production*)",
+      "WebFetch"
+    ],
+    "allow": [
+      "Bash(git status*)",
+      "Bash(git diff*)",
+      "Bash(git log*)",
+      "Bash(adlc *)",
+      "Bash(pytest*)",
+      "Bash(python -m pytest*)",
+      "Bash(ruff *)"
+    ],
+    "disableBypassPermissionsMode": "disable"
+  },
+  "allowManagedPermissionRulesOnly": true,
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "allowUnsandboxedCommands": false,
+    "network": { "allowedDomains": ["<bitbucket-host>", "<jira-host>", "<confluence-host>", "<pypi-mirror>"] },
+    "credentials": {
+      "files": [
+        { "path": "~/.ssh", "mode": "deny" },
+        { "path": "~/.aws/credentials", "mode": "deny" },
+        { "path": "~/.config/gcloud", "mode": "deny" }
+      ],
+      "envVars": [
+        { "name": "BITBUCKET_TOKEN", "mode": "deny" },
+        { "name": "GOOGLE_APPLICATION_CREDENTIALS", "mode": "deny" }
+      ]
+    }
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [
+          { "type": "command", "command": "adlc hook claims", "timeout": 10 },
+          { "type": "command", "command": "adlc hook tests", "timeout": 10 }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "startup|resume",
+        "hooks": [ { "type": "command", "command": "adlc claims refresh || true", "timeout": 5 } ]
+      }
+    ]
+  },
+  "allowManagedHooksOnly": true,
+  "disableSideloadFlags": true,
+  "allowManagedMcpServersOnly": true,
+  "strictKnownMarketplaces": [
+    { "source": "git", "url": "https://<bitbucket-host>/scm/adlc/adlc-harness.git" }
+  ],
+  "requiredMinimumVersion": "<approved version>"
+}

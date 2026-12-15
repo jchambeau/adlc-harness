@@ -2,8 +2,12 @@ from harness import config, gitdiff, risk
 from harness.dictionary import DictDiff
 
 
+ANY_PLAN = risk.Plan("plans/ABC-1.md", ["**"])
+
+
 def _classify(repo, **kw):
     cfg = config.load(repo.root)
+    kw.setdefault("plan", ANY_PLAN)
     return risk.classify(gitdiff.changed_files(repo.root, "main"), cfg, **kw)
 
 
@@ -115,11 +119,29 @@ def test_gate_checks_approvals_by_role(repo):
     assert ok, missing
 
 
+PLAN = """# Plan: ABC-1
+
+## Files that change
+- `Jenkinsfile`
+- src/app/core.py
+
+## Order of work
+1. Pipeline.
+
+## Risks
+None.
+
+## Proof
+CI runs.
+"""
+
+
 def test_cli_risk_and_gate_end_to_end(repo, tmp_path, capsys):
     import json
     from harness.cli import main
 
     repo.write("Jenkinsfile", "pipeline {}\n")
+    repo.write("plans/ABC-1.md", PLAN)
     repo.commit()
     repo.write("adlc.yaml", "roles:\n  tech_lead: [tl]\n")
     out = tmp_path / "risk.json"

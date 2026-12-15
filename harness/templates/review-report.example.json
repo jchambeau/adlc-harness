@@ -1,0 +1,17 @@
+{
+  "reviewer": "review-pr skill (Claude Code or opencode, headless in Jenkins)",
+  "review_policy": "REVIEW.md@<commit>",
+  "plan": "plans/ABC-123.md",
+  "important": 1,
+  "nit": 2,
+  "nits_not_listed": 0,
+  "findings": [
+    {"pass": "security", "severity": "important", "path": "src/app/scoring/score.py", "line": 42,
+     "text": "Customer name written to the log on failure; the dictionary classifies it as personal data."},
+    {"pass": "compliance", "severity": "nit", "path": "src/app/scoring/score.py", "line": 10,
+     "text": "Helper not listed in the plan's order of work; fine, but update the plan."},
+    {"pass": "bugs", "severity": "nit", "path": "tests/scoring/test_score.py", "line": 5,
+     "text": "Test name does not say which acceptance criterion it proves."}
+  ],
+  "agents_md_proposals": []
+}

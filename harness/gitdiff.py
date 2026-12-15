@@ -59,3 +59,9 @@ def show(root: Path, ref: str, path: str) -> str | None:
 
 def merge_base(root: Path, base: str, head: str = "HEAD") -> str:
     return _git(root, "merge-base", base, head).strip()
+
+
+def added_files(root: Path, base: str, head: str = "HEAD") -> set[str]:
+    """Paths the branch adds (they did not exist where it forked from `base`)."""
+    out = _git(root, "diff", "--name-only", "--diff-filter=A", "-M", f"{base}...{head}")
+    return {line.strip() for line in out.splitlines() if line.strip()}
