@@ -19,6 +19,7 @@ Why this exists: with coding agents, a bug can be fixed minutes after it is foun
    - No real conflict: say why.
    Write the decision in the Overlap check field.
 6. **Claim**: move the ticket to In Progress (this claims its code areas for everyone's editing hooks), branch `bugfix/KEY-123-short-title`.
-7. **Fix with a regression test** that fails before and passes after. Open a draft PR on the first commit so the Jenkins overlap scan runs from the start.
+7. **Failing test first.** Write a test that reproduces the bug, run it, and check it fails for the reason you expect. Commit it on its own. Open a draft PR on that commit so the Jenkins overlap scan runs from the start.
+8. **Fix without touching that test.** On `bugfix/` branches the test-guard hook blocks edits to committed tests and eval cases, and `adlc risk` raises a bug PR that changes an existing test to medium. If the test itself is wrong, stop and ask the person you work with.
 
 If many bugs arrive at once (after a demo or UAT), suggest naming a bug captain who triages and assigns them by code area.

@@ -25,4 +25,4 @@ Goal: a ticket that one person can finish in one small PR, with testable accepta
 
 Run `adlc dor --ticket KEY` and fix what it reports. Jira blocks the move to In Progress until the fields are filled.
 
-When work starts: branch `feature/KEY-123-short-title`, open a draft PR on the first commit.
+When work starts: branch `feature/KEY-123-short-title`, then use `plan-ticket` to commit the plan before any code, and open a draft PR on the first commit.

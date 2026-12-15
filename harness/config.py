@@ -41,6 +41,7 @@ DEFAULT_RISK_MAP: dict[str, Any] = {
         {"pattern": "risk-map.yaml", "reason": "harness config"},
         {"pattern": "adlc.yaml", "reason": "harness config"},
         {"pattern": "CODEOWNERS", "reason": "harness config"},
+        {"pattern": "REVIEW.md", "reason": "AI review policy"},
     ],
     "medium": [
         {"pattern": "pyproject.toml", "reason": "dependency change (check for major upgrades)"},
@@ -59,6 +60,7 @@ DEFAULT_RISK_MAP: dict[str, Any] = {
     "tests": ["tests/**", "**/test_*.py", "**/*_test.py", "**/conftest.py"],
     "generated": ["**/*.lock", "uv.lock", "poetry.lock", "**/__snapshots__/**", "**/*.min.js"],
     "dictionary": ["data/dictionary/**"],
+    "plans": ["plans/**"],
 }
 
 
@@ -72,6 +74,9 @@ class Config:
     thresholds: dict[str, int] = field(default_factory=lambda: dict(DEFAULT_THRESHOLDS))
     risk_map: dict[str, Any] = field(default_factory=lambda: dict(DEFAULT_RISK_MAP))
     dictionary_dir: str = "data/dictionary"
+    plans_dir: str = "plans"
+    require_plan_above_low: bool = True
+    require_review_for_show: bool = True
 
     @property
     def jira_fields(self) -> dict[str, str]:
@@ -112,6 +117,9 @@ def load(start: Path | None = None) -> Config:
     risk = raw.get("risk", {}) or {}
     cfg.thresholds.update(risk.get("thresholds", {}) or {})
     cfg.dictionary_dir = raw.get("dictionary_dir", cfg.dictionary_dir)
+    cfg.plans_dir = raw.get("plans_dir", cfg.plans_dir)
+    cfg.require_plan_above_low = bool(risk.get("require_plan_above_low", cfg.require_plan_above_low))
+    cfg.require_review_for_show = bool(risk.get("require_review_for_show", cfg.require_review_for_show))
 
     map_file = root / risk.get("map", "risk-map.yaml")
     if map_file.exists():

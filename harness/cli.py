@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 from . import config as config_mod
-from . import dictionary, dor, gitdiff, globs, overlap, page, risk
+from . import dictionary, dor, gitdiff, globs, overlap, page, risk, testguard
 
 
 def _emit(obj, fmt: str, text: str) -> None:
@@ -36,11 +36,12 @@ def _branch(root: Path) -> str:
 
 def cmd_risk(a, cfg) -> int:
     changes = gitdiff.changed_files(cfg.root, a.base, a.head)
-    declared, predicted = (a.declared or None), a.predicted
+    declared, predicted, issue_type = (a.declared or None), a.predicted, None
     if a.issue_file or a.ticket:
         issue = _load_json(a.issue_file) if a.issue_file else _jira(cfg).issue(a.ticket)
         declared = declared or dor.code_areas(issue, cfg.jira_fields) or []
         predicted = predicted or dor.field(issue, "risk_class", cfg.jira_fields) or None
+        issue_type = ((issue.get("fields") or {}).get("issuetype") or {}).get("name")
 
     base_ref = gitdiff.merge_base(cfg.root, a.base, a.head)
     dict_globs = cfg.risk_map.get("dictionary", [])
@@ -49,8 +50,17 @@ def cmd_risk(a, cfg) -> int:
         for c in changes if globs.match_any(c.path, dict_globs) and c.path.endswith((".yaml", ".yml"))
     ]
     eval_report = _load_json(a.eval_report) if a.eval_report and Path(a.eval_report).exists() else None
+    review_report = _load_json(a.review_report) if a.review_report and Path(a.review_report).exists() else None
+
+    branch = a.branch or os.environ.get("CHANGE_BRANCH") or _branch(cfg.root)
+    key = a.ticket or overlap.current_ticket(branch)
+    plan = _plan(cfg, a.plan, key, a.head)
+    bugfix = testguard.is_bugfix_branch(branch) or (issue_type or "").lower() == "bug"
+    added = gitdiff.added_files(cfg.root, a.base, a.head) if bugfix else None
+
     res = risk.classify(changes, cfg, declared, dictionary.merge(diffs) if diffs else None,
-                        eval_report, predicted)
+                        eval_report, predicted, plan=plan, review_report=review_report,
+                        bugfix=bugfix, added=added)
 
     if a.format == "insights":
         print(json.dumps(insights_report(res), indent=2))
@@ -59,6 +69,17 @@ def cmd_risk(a, cfg) -> int:
     if a.out:
         Path(a.out).write_text(json.dumps(res.to_dict(), indent=2, default=str))
     return 1 if res.failures else 0
+
+
+def _plan(cfg, explicit: str | None, key: str | None, head: str) -> risk.Plan | None:
+    """The ticket's plan as committed on the branch (plans/KEY.md), or an explicit file."""
+    if explicit:
+        return risk.parse_plan(explicit, Path(explicit).read_text()) if Path(explicit).exists() else None
+    if not key:
+        return None
+    path = f"{cfg.plans_dir}/{key}.md"
+    text = gitdiff.show(cfg.root, head, path)
+    return risk.parse_plan(path, text) if text is not None else None
 
 
 def insights_report(res: risk.RiskResult, gate_missing: list[str] | None = None) -> dict:
@@ -81,8 +102,29 @@ def insights_report(res: risk.RiskResult, gate_missing: list[str] | None = None)
             {"title": "Approvals needed", "type": "NUMBER", "value": need["count"]},
             {"title": "Must include", "type": "TEXT",
              "value": ", ".join(need["roles"]).replace("_", " ") or "-"},
+            {"title": "AI review", "type": "TEXT",
+             "value": (f"{res.review['important']} Important, {res.review['nit']} nit"
+                       if res.review is not None else "not run")},
+            {"title": "Plan", "type": "TEXT",
+             "value": (res.plan + (f" ({len(res.unplanned)} unplanned file(s))" if res.unplanned else ""))
+             if res.plan else "none"},
         ],
     }
+
+
+def review_annotations(review_report: dict) -> list[dict]:
+    """AI review findings as Code Insights annotations (Important = HIGH, nit = LOW)."""
+    out = []
+    for f in review_report.get("findings", [])[:1000]:
+        if not f.get("path"):
+            continue
+        sev = str(f.get("severity", "")).lower()
+        note = {"path": f["path"], "message": f"[{f.get('pass', 'review')}] {f.get('text', '')}"[:2000],
+                "severity": "HIGH" if sev == "important" else "LOW", "type": "CODE_SMELL"}
+        if f.get("line"):
+            note["line"] = int(f["line"])
+        out.append(note)
+    return out
 
 
 def cmd_gate(a, cfg) -> int:
@@ -93,14 +135,20 @@ def cmd_gate(a, cfg) -> int:
         failures=data.get("failures", []),
         lines_counted=data.get("lines_counted", 0),
         files_counted=data.get("files_counted", 0),
+        review=data.get("review"),
+        plan=data.get("plan"),
+        unplanned=data.get("unplanned", []),
     )
     approvers = [x for x in (a.approvers or "").split(",") if x]
+    author = a.author
     bb = None
     if a.pr:
         bb = _bitbucket(cfg)
         pr = bb.pr(a.pr)
         approvers = bb.approvers(pr)
-    ok, missing = risk.gate(res, approvers, cfg.roles)
+        author = author or bb.author(pr)
+    ok, missing = risk.gate(res, approvers, cfg.roles, author=author,
+                            require_review_for_show=cfg.require_review_for_show)
     report = insights_report(res, missing)
     if a.format == "insights":
         print(json.dumps(report, indent=2))
@@ -109,10 +157,46 @@ def cmd_gate(a, cfg) -> int:
               ("PASS" if ok else "FAIL") + "".join(f"\n  - {m}" for m in missing))
     if bb and a.publish_commit:
         bb.put_insights_report(a.publish_commit, "adlc-harness-gate", report)
+        if a.review_report and Path(a.review_report).exists():
+            notes = review_annotations(_load_json(a.review_report))
+            if notes:
+                bb.put_insights_annotations(a.publish_commit, "adlc-harness-gate", notes)
     if bb and ok and a.merge_if_low and res.level == "low":
         bb.merge(a.pr, pr["version"])
         print(f"Merged PR {a.pr} (low risk, Show).")
     return 0 if ok else 1
+
+
+# ---------- plan ----------
+
+def cmd_plan(a, cfg) -> int:
+    key = a.ticket or overlap.current_ticket(_branch(cfg.root))
+    plan = _plan(cfg, a.file, key, "HEAD") if (a.file or key) else None
+    if plan is None and key and not a.file:  # not committed yet: read the working tree
+        path = cfg.root / cfg.plans_dir / f"{key}.md"
+        plan = risk.parse_plan(str(path.relative_to(cfg.root)), path.read_text()) if path.exists() else None
+    if plan is None:
+        print(f"No plan found ({cfg.plans_dir}/{key or '<TICKET>'}.md). Use the plan-ticket skill.",
+              file=sys.stderr)
+        return 1
+    _emit({"plan": plan.path, "files": plan.files, "problems": plan.problems}, a.format,
+          f"{plan.path}: OK ({len(plan.files)} file entries)" if not plan.problems
+          else f"{plan.path}: INCOMPLETE" + "".join(f"\n  - {p}" for p in plan.problems))
+    return 0 if not plan.problems else 1
+
+
+# ---------- hooks ----------
+
+def cmd_hook(a, cfg) -> int:
+    from .hookrun import run
+    return run(a.name)
+
+
+def cmd_testguard(a, cfg) -> int:
+    reason = testguard.check(cfg.root, a.path, a.branch or _branch(cfg.root))
+    _emit({"allowed": reason is None, "reason": reason, "mode": testguard.mode()}, a.format,
+          "Allowed." if reason is None else reason)
+    return 0
 
 
 # ---------- Definition of Ready ----------
@@ -273,6 +357,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--declared", action="append", help="declared code area glob (repeatable)")
     s.add_argument("--predicted", choices=risk.LEVELS)
     s.add_argument("--eval-report", help="JSON with regression_pass_rate and capability_delta")
+    s.add_argument("--review-report", help="AI review JSON (REVIEW.md passes); Important findings raise the class")
+    s.add_argument("--plan", help="plan file (default: plans/<TICKET>.md as committed on --head)")
+    s.add_argument("--branch", help="branch name (default: CHANGE_BRANCH or the current branch)")
     s.add_argument("--out", help="also write the JSON result here (for `adlc gate`)")
     fmt(s, ("insights",))
     s.set_defaults(fn=cmd_risk)
@@ -280,11 +367,31 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("gate", help="do the approvals match the risk class? (G3 merge check)")
     s.add_argument("--risk-json", required=True)
     s.add_argument("--approvers", help="comma-separated usernames (or use --pr)")
-    s.add_argument("--pr", type=int, help="Bitbucket PR id: read approvers from it")
+    s.add_argument("--pr", type=int, help="Bitbucket PR id: read approvers and author from it")
+    s.add_argument("--author", help="PR author (default: read from --pr); agent accounts need a human approval")
+    s.add_argument("--review-report", help="AI review JSON: findings posted as Code Insights annotations")
     s.add_argument("--publish-commit", help="post the Code Insights report on this commit")
     s.add_argument("--merge-if-low", action="store_true", help="merge the PR when low risk and passing")
     fmt(s, ("insights",))
     s.set_defaults(fn=cmd_gate)
+
+    s = sub.add_parser("plan", help="check the ticket's plan (plans/<TICKET>.md) has the required sections")
+    s.add_argument("action", choices=("check",))
+    s.add_argument("--ticket")
+    s.add_argument("--file")
+    fmt(s)
+    s.set_defaults(fn=cmd_plan)
+
+    s = sub.add_parser("hook", help="run a Claude Code PreToolUse check on the event read from stdin")
+    s.add_argument("name", choices=("claims", "tests"))
+    s.set_defaults(fn=cmd_hook)
+
+    s = sub.add_parser("testguard", help="may this file be edited on this branch? (bug fixes protect tests)")
+    s.add_argument("action", choices=("check",))
+    s.add_argument("path")
+    s.add_argument("--branch")
+    fmt(s)
+    s.set_defaults(fn=cmd_testguard)
 
     s = sub.add_parser("dor", help="Definition of Ready on a Jira ticket (G2)")
     g = s.add_mutually_exclusive_group(required=True)

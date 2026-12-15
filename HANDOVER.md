@@ -1,6 +1,6 @@
 # ADLC harness: handover
 
-Status as of 6 December 2026: **v0.1 built and tested in isolation; not yet connected to Jira, Bitbucket, Confluence or Jenkins.** This file lists what was decided, what exists, and what to do next in the work environment.
+Status as of 15 December 2026: **v0.2 built and tested in isolation; not yet connected to Jira, Bitbucket, Confluence or Jenkins.** v0.2 aligns v0.1 with Anthropic's *AI-Native SDLC Playbook* (September 2026); the gap review is the Claude doc "ADLC harness vs AI-native SDLC playbook: gap list" (batch 1 = items 1 to 4, 6, 7 and 11). This file lists what was decided, what exists, and what to do next in the work environment.
 
 Design reference: the framework spec v0.1 (Claude project doc "ADLC Harness: framework spec"). The rules below summarise it.
 
@@ -34,32 +34,39 @@ Principle: **skills help, gates enforce.** Each gate check is a Python script th
 | Prompt and agent changes | Always high until a squad has an eval suite; always need an eval report (regression ≥ 98%). |
 | Overlaps | v1 alerts, does not block. Checked at ticket refinement, bug triage, while editing (file claims), and at PR time. |
 | Development skills | Superpowers plugin: pinned mirror in Bitbucket; TDD, systematic debugging, verification, code review by default; brainstorming and plans must start from the Jira ticket. |
+| Plan before code (v0.2) | Each ticket's plan is committed as `plans/KEY.md` before the code (`plan-ticket`). Required for medium and high PRs; `adlc risk` lists changed files the plan does not name. Plans live in the repo, linked from Jira. |
+| AI review (v0.2) | `review-pr` runs `REVIEW.md` passes (bugs, security, compliance with plan and ticket). Findings never approve; an Important finding raises the class to at least medium. |
+| Show conditions (v0.2) | Low-risk auto-merge also needs an AI review report with zero Important findings (or one human approval). Approvals from agent accounts and the author never count; a PR opened by an agent account needs a human approval. |
+| Protected tests (v0.2) | On bug-fix branches, committed tests and eval cases can't be edited by the agent (hook in Claude Code, plugin in opencode); a bug PR that changes an existing test is medium. |
+| Managed settings (v0.2) | Non-negotiable hooks and permissions go in managed settings deployed by support (templates for Claude Code and opencode). Plugin hooks stay for convenience. |
 | Operating practices | Track stability (change failure rate, rework rate) next to speed; short agent instruction files; one `CONSTITUTION.md` per repo; one team owns the harness; human confirms each ticket's DoR; short-lived branches; least-privilege MCPs; no prod or personal data in agent context. |
 
 ## 3. What is in this repo
 
 | Path | Content |
 | --- | --- |
-| `skills/` | 11 skills (SKILL.md, same format for Claude Code and opencode): intake, mockup, feedback-round, epic-breakdown, refine-ticket, triage-bug, data-dictionary, classify-pr, risk-log, go-live-check, status-report |
-| `harness/` | Python package and `adlc` CLI (stdlib + PyYAML): `risk`, `gate`, `dor`, `overlap`, `claims`, `dict`, `page check`, `template` |
-| `harness/templates/` | Confluence project page, story and bug tickets, data dictionary example, CONSTITUTION, AGENTS.md, CLAUDE.md, `adlc.yaml`, risk map, eval report |
-| `hooks/` | Claude Code hooks: claim warning before Edit/Write, claims refresh at session start |
-| `opencode/plugins/adlc-claims.js` | Same claim warning for opencode |
+| `skills/` | 13 skills (SKILL.md, same format for Claude Code and opencode): intake, mockup, feedback-round, epic-breakdown, refine-ticket, triage-bug, data-dictionary, plan-ticket, review-pr, classify-pr, risk-log, go-live-check, status-report |
+| `harness/` | Python package and `adlc` CLI (stdlib + PyYAML): `risk`, `gate`, `plan check`, `dor`, `overlap`, `claims`, `dict`, `page check`, `testguard`, `hook`, `template` |
+| `harness/templates/` | Confluence project page, story and bug tickets, ticket plan, REVIEW.md, review report, data dictionary example, CONSTITUTION, AGENTS.md, CLAUDE.md, `adlc.yaml`, risk map, eval report, managed settings (Claude Code and opencode) |
+| `hooks/` | Claude Code hooks: claim warning and test guard before Edit/Write, claims refresh at session start |
+| `opencode/plugins/` | Same claim warning and test guard for opencode |
 | `.claude-plugin/` | Claude Code plugin and marketplace manifests (passed `claude plugin validate`) |
 | `install.sh` | CLI + opencode install |
-| `tests/` | 29 pytest tests (all pass) |
+| `tests/` | 41 pytest tests (all pass) |
 
 See `README.md` for install and usage.
 
 ### Tested vs not tested
 
-- **Tested** (unit and end-to-end on local git repos): risk classification and approval gate, Code Insights report body, Definition of Ready logic on Jira-shaped JSON, dictionary validation and diff, overlap and claims, project page parsing (Markdown and Confluence storage XHTML), Claude Code hook output.
-- **Not tested against real systems**: everything in `harness/clients.py` (Jira, Bitbucket, Confluence REST calls), the JQL used for claims, the opencode plugin at runtime (syntax-checked only), the plugin install from a Bitbucket-hosted marketplace.
+- **Tested** (unit and end-to-end on local git repos): risk classification and approval gate, plan parsing and plan check, AI review tally and Show conditions, agent-account rules, protected tests (risk rule, hook logic and the plugin hook script), Code Insights report body and annotations, Definition of Ready logic on Jira-shaped JSON, dictionary validation and diff, overlap and claims, project page parsing (Markdown and Confluence storage XHTML), Claude Code hook output.
+- **Not tested against real systems**: everything in `harness/clients.py` (Jira, Bitbucket, Confluence REST calls, including the Code Insights annotations call), the JQL used for claims, the opencode plugins at runtime (syntax-checked only), the plugin install from a Bitbucket-hosted marketplace, the managed-settings templates (keys taken from the playbook's worked example and the opencode docs; check them against the versions you pin), the `review-pr` skill run headless.
 
 ### Not built yet
 
 - Jenkins stage, Bitbucket merge-check configuration, Jira workflow rules (step 3 below).
-- LLM second-opinion review (may only raise a risk class).
+- Evals for the harness itself (gap item 5): scenarios per skill, run on changes to skills, hooks and templates.
+- Maintain stage (gap item 8): incidents back into tickets and eval cases; rollback and monitoring at G4.
+- Production-gate hook, policy skills, metrics mapping (gap items 9, 10, 12).
 - Automated KPI collection (the `status-report` skill compiles them by hand through MCPs).
 - Collibra export of the dictionary.
 
@@ -102,9 +109,14 @@ stage('harness-gate') {
         [ -n "$TICKET" ] || { echo "No Jira key in branch or PR title"; exit 1; }
         adlc dict validate
         # run tests, lint, types and the squad's evals here; evals write eval-report.json
-        adlc risk --base origin/$CHANGE_TARGET --ticket "$TICKET" --eval-report eval-report.json --out risk.json
+        # AI review (read-only tools, runs as the agent service account, no production credentials)
+        claude -p "Run the review-pr skill on this branch against origin/$CHANGE_TARGET for ticket $TICKET. Write review-report.json." \
+          --allowedTools "Read,Grep,Glob,Bash(git diff *),Bash(git log *),Write(review-report.json)" || true
+        adlc risk --base origin/$CHANGE_TARGET --ticket "$TICKET" --eval-report eval-report.json \
+          --review-report review-report.json --out risk.json
         adlc overlap --ticket "$TICKET" || true
-        adlc gate --risk-json risk.json --pr "$CHANGE_ID" --publish-commit "$GIT_COMMIT" --merge-if-low
+        adlc gate --risk-json risk.json --pr "$CHANGE_ID" --publish-commit "$GIT_COMMIT" \
+          --review-report review-report.json --merge-if-low
       '''
     }
   }
@@ -113,13 +125,17 @@ stage('harness-gate') {
 
 - Re-run the gate when a PR is approved (Bitbucket webhook on reviewer status change), so medium and high PRs pass once the right people approve.
 - A service account allowed to merge PRs through the REST API (for `--merge-if-low`).
+- A separate agent service account for the AI review (listed under `roles.agents` in `adlc.yaml`), a model API key or cloud model access with a budget, and the Claude Code (or opencode) CLI on the agents. If the review step fails, the gate falls back to Ask for low-risk PRs.
+
+**Claude Code and opencode managed settings** (desktop support / MDM)
+- Deploy `adlc template managed-settings.example` (Claude Code) and `adlc template opencode-managed.example` (opencode) after tailoring them with security: hosts, approved MCP servers, marketplace URL, version floor. They need the `adlc` CLI installed on developer machines (hooks call `adlc hook claims` and `adlc hook tests`).
 
 **Bitbucket Data Center 10.2** (per pilot repo or project)
 - Merge checks: required build (Jenkins), Code Insights report `adlc-harness-gate` must pass, no "changes requested". Minimum approvals: 0 (the Code Insights report enforces approvals by risk class).
 - Atlassian's 10.2 merge-checks page doesn't mention native auto-merge; v1 merges from Jenkins. Check whether your version has it.
 
 **Compliance**
-- Written confirmation that auto-merge (Show) is acceptable on solutions not yet live, with human approval at go-live (reference: EU DORA regulation, internal segregation-of-duties rules).
+- Written confirmation that auto-merge (Show) is acceptable on solutions not yet live, with human approval at go-live (reference: EU DORA regulation, internal segregation-of-duties rules). v0.2 strengthens the case: Show also needs an AI review with zero Important findings, agents never count as approvers, and the playbook itself reserves human review for regulated and critical code while keeping humans at the production gate.
 
 ### Step D: pilot with one squad
 
@@ -138,3 +154,6 @@ stage('harness-gate') {
 - [ ] Is Collibra REST API access possible later?
 - [ ] Does compliance accept auto-merge (Show) on solutions not yet live, with approval at go-live?
 - [ ] Which team owns the harness (versions, changelog, review of change proposals)?
+- [ ] Can we get an agent service account and model access in Jenkins for the AI review?
+- [ ] Can support make the opencode harness plugins mandatory (policies can deny but not require a plugin)?
+- [ ] Do managed settings for Claude Code and opencode fit the bank's desktop management (MDM / Group Policy)?

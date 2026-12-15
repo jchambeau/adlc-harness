@@ -23,6 +23,6 @@ for d in "$HERE"/skills/*/; do
   rm -rf "$OC/skills/$name"
   cp -R "$d" "$OC/skills/$name"
 done
-cp "$HERE/opencode/plugins/adlc-claims.js" "$OC/plugins/adlc-claims.js"
-echo "opencode: skills copied to $OC/skills, claim plugin to $OC/plugins."
+cp "$HERE"/opencode/plugins/*.js "$OC/plugins/"
+echo "opencode: skills copied to $OC/skills, claim and test-guard plugins to $OC/plugins."
 echo "Note: opencode also reads ~/.claude/skills; don't install the skills in both places."

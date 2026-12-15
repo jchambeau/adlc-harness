@@ -105,6 +105,14 @@ class Bitbucket(Rest):
     def approvers(self, pr: dict) -> list[str]:
         return [r["user"]["name"] for r in pr.get("reviewers", []) if r.get("approved")]
 
+    def author(self, pr: dict) -> str:
+        return pr.get("author", {}).get("user", {}).get("name", "")
+
+    def put_insights_annotations(self, commit: str, key: str, annotations: list[dict]) -> None:
+        self.request("POST", f"/rest/insights/1.0/projects/{self.project}/repos/{self.repo}"
+                             f"/commits/{commit}/reports/{key}/annotations",
+                     body={"annotations": annotations})
+
     def put_insights_report(self, commit: str, key: str, report: dict) -> None:
         self.request("PUT", f"/rest/insights/1.0/projects/{self.project}/repos/{self.repo}"
                             f"/commits/{commit}/reports/{key}", body=report)
