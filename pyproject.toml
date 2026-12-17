@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "adlc-harness"
-version = "0.2.0"
+version = "0.3.0"
 description = "Gate checks for agentic delivery squads: risk classification, Definition of Ready, data dictionary, overlap and go-live checks."
 readme = "README.md"
 requires-python = ">=3.10"

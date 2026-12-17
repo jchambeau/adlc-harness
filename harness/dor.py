@@ -62,8 +62,12 @@ def issue_type(issue: dict[str, Any]) -> str:
     return text_of(issue.get("fields", {}).get("issuetype")).lower()
 
 
-def check(issue: dict[str, Any], field_map: dict[str, str]) -> list[str]:
-    """Return what keeps this issue from moving to In Progress (empty = ready)."""
+def check(issue: dict[str, Any], field_map: dict[str, str], require_estimate: bool = False) -> list[str]:
+    """Return what keeps this issue from moving to In Progress (empty = ready).
+
+    require_estimate: stories and tasks also need a time estimate (Jira original
+    estimate, written by `adlc estimate --write`).
+    """
     kind = issue_type(issue)
     problems = []
     if not field(issue, "summary", field_map):
@@ -87,6 +91,10 @@ def check(issue: dict[str, Any], field_map: dict[str, str]) -> list[str]:
     ac = field(issue, "acceptance_criteria", field_map).lower()
     if ac and not all(re.search(rf"\b{w}\b", ac) for w in ("given", "when", "then")):
         problems.append("Acceptance criteria are not written as Given / When / Then")
+    if require_estimate:
+        f = issue.get("fields", {})
+        if not (f.get("timeoriginalestimate") or (f.get("timetracking") or {}).get("originalEstimateSeconds")):
+            problems.append("Time estimate is empty (use `adlc estimate --ticket KEY --write`)")
     risk = field(issue, "risk_class", field_map).lower()
     if risk and risk not in ("low", "medium", "high"):
         problems.append(f"Predicted risk class '{risk}' is not low, medium or high")

@@ -28,6 +28,9 @@ The management view, plus delivery health:
 | Median review wait by risk class | Bitbucket |
 | Overlap alerts raised and acknowledged | Jira, Jenkins |
 | Predicted vs computed risk class mismatches | Jira, Jenkins |
+| Developer time by risk class (median, share over budget, actual/estimate) | `adlc estimate calibrate` |
+| Agent-track tickets and hand-back rate | `adlc estimate calibrate` |
+| Review load vs reviewer capacity per sprint | `adlc estimate sprint` |
 | Change failure rate and rework rate | Jenkins, Jira |
 | Open hypotheses and risks by age | Confluence |
 

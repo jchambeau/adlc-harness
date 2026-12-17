@@ -17,7 +17,9 @@ Design: see the framework spec (v0.1) in the project. v0.2 aligns the harness wi
 | G0 Intake accepted | New initiative | `intake` | `adlc page check --gate g0` |
 | Discovery | Before any build | `mockup`, `feedback-round` | SME sign-off on the page |
 | G1 Project ready | Before tickets | `epic-breakdown` | `adlc page check --gate g1` |
-| G2 Ticket ready | Before In Progress | `refine-ticket`, `triage-bug` (bugs), `data-dictionary` | `adlc dor`, `adlc overlap` |
+| G2 Ticket ready | Before In Progress | `refine-ticket`, `triage-bug` (bugs), `data-dictionary`, `estimate-ticket` | `adlc dor`, `adlc overlap`, `adlc estimate` |
+| Agent track | Low risk, no driver: as soon as G2 passes | `agent-build` | same gates |
+| Grooming, sprint planning | Developer track | `estimate-ticket` | `adlc estimate`, `adlc estimate sprint` |
 | Build | Before the first code commit | `plan-ticket` | `adlc plan check` |
 | G3 PR merge | Every PR | `review-pr`, `classify-pr` | `adlc risk`, `adlc gate` |
 | G4 Go-live | Before production | `go-live-check` | `adlc page check --gate g4` |
@@ -39,6 +41,18 @@ Also raised to medium: an Important AI review finding; a bug fix that changes a 
 
 Auto-merge applies only to solutions that are not yet live: go-live (G4) is the human-approved change into production. Once a solution is live, set its repo to Ask for every PR unless compliance agrees otherwise.
 
+### Tracks and time estimates
+
+The risk class also decides who builds a ticket and how long it should take. A low-risk ticket with no driver (no evals, data, integration, migration or UI work) is atomic: a coding agent builds it as soon as its Definition of Ready passes, with no grooming (`agent-build`). Everything else goes to grooming, where the team confirms the need, estimates developer time and fits it into a sprint (`estimate-ticket`).
+
+| Developer hours, review excluded | Low | Medium | High |
+| --- | --- | --- | --- |
+| P50 (plan + build) | 2 | 4 | 7 |
+| Budget: over it, split the ticket | 3 | 6 | 10 |
+| Review, counted apart | 0 (auto-merge) | 1.5 | 3 |
+
+Drivers add fixed hours (evals +3, data +2, integration +2, migration +2, UI +1.5) and unfamiliar code multiplies the build phase by 1.5. A team gut estimate far from the model's range is challenged, not averaged. `adlc estimate calibrate` measures actual developer time per class from Jira (logged time, or In Progress to review), lists tickets over budget, measures how often agent tickets are handed back, and suggests new values. These defaults are starting points: calibrate them on the squad's own tickets before relying on them.
+
 ## Install
 
 ### `adlc` CLI (everyone, and Jenkins)
@@ -57,7 +71,7 @@ claude plugin marketplace add jchambeau/adlc-harness
 claude plugin install adlc-harness@adlc-harness-marketplace
 ```
 
-This installs the thirteen skills (as `/adlc-harness:<skill>`) and the hooks: a file-claim warning and a test guard before every edit, and a claims refresh at session start.
+This installs the fifteen skills (as `/adlc-harness:<skill>`) and the hooks: a file-claim warning and a test guard before every edit, and a claims refresh at session start.
 
 ### opencode
 
@@ -106,6 +120,9 @@ Keep `AGENTS.md` and `CONSTITUTION.md` short: long instruction files degrade age
 | `adlc gate --risk-json f --pr ID` | Do the PR's approvals match its class? `--publish-commit SHA` posts a Code Insights report (and the review findings as annotations with `--review-report`); `--merge-if-low` merges a passing low-risk PR |
 | `adlc plan check [--ticket KEY]` | The ticket's plan has its four sections and lists the files that change |
 | `adlc dor --ticket KEY` | Definition of Ready on a story, task or bug |
+| `adlc estimate --ticket KEY [--drivers ...] [--team-hours H] [--write]` | Track (agent or developer), developer time P50/P85 against the class budget, challenge of the team's estimate; `--write` sets the Jira original estimate, drivers and executor |
+| `adlc estimate sprint --jql JQL --dev-hours H --review-hours H` | Does the sprint fit developer and reviewer capacity? |
+| `adlc estimate calibrate [--jql JQL]` | Estimate vs actual developer time per class, over-budget tickets, agent hand-back rate, suggested values |
 | `adlc overlap --ticket KEY` | Other open tickets and PRs touching the same code (alerts, does not block) |
 | `adlc claims refresh` / `check PATH` | Cache In Progress tickets' code areas; check a file against them |
 | `adlc dict validate` / `diff` | Validate the data dictionary; show added, removed and contract-changed datapoints |
@@ -137,7 +154,7 @@ Install a **pinned** mirror of [Superpowers](https://github.com/obra/superpowers
 
 ## Status
 
-v0.2: v0.1 plus the playbook alignment (plan, AI review, separation of duties, protected tests, managed settings). See [HANDOVER.md](HANDOVER.md) for decisions, what is tested, and next steps.
+v0.3: v0.2 plus tracks and time estimates (agent track for low-risk tickets, developer time by risk class, sprint load, calibration from Jira). See [HANDOVER.md](HANDOVER.md) for decisions, what is tested, and next steps.
 
 ## Develop
 
