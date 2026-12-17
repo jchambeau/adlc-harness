@@ -77,6 +77,7 @@ class Config:
     plans_dir: str = "plans"
     require_plan_above_low: bool = True
     require_review_for_show: bool = True
+    estimate: dict[str, Any] = field(default_factory=dict)  # raw `estimate:` section, see estimate.settings
 
     @property
     def jira_fields(self) -> dict[str, str]:
@@ -120,6 +121,8 @@ def load(start: Path | None = None) -> Config:
     cfg.plans_dir = raw.get("plans_dir", cfg.plans_dir)
     cfg.require_plan_above_low = bool(risk.get("require_plan_above_low", cfg.require_plan_above_low))
     cfg.require_review_for_show = bool(risk.get("require_review_for_show", cfg.require_review_for_show))
+
+    cfg.estimate = raw.get("estimate", {}) or {}
 
     map_file = root / risk.get("map", "risk-map.yaml")
     if map_file.exists():

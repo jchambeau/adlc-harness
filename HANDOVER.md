@@ -2,6 +2,8 @@
 
 Status as of 15 December 2026: **v0.2 built and tested in isolation; not yet connected to Jira, Bitbucket, Confluence or Jenkins.** v0.2 aligns v0.1 with Anthropic's *AI-Native SDLC Playbook* (September 2026); the gap review is the Claude doc "ADLC harness vs AI-native SDLC playbook: gap list" (batch 1 = items 1 to 4, 6, 7 and 11). This file lists what was decided, what exists, and what to do next in the work environment.
 
+17 December 2026, v0.3: tracks and time estimates. Low-risk tickets with no driver go to an agent as soon as G2 passes (`agent-build`); the rest are groomed with a developer-time estimate by risk class (`estimate-ticket`, `adlc estimate`). Default numbers are uncalibrated starting points: run `adlc estimate calibrate` on the pilot squad's done tickets first.
+
 Design reference: the framework spec v0.1 (Claude project doc "ADLC Harness: framework spec"). The rules below summarise it.
 
 ---
@@ -45,14 +47,14 @@ Principle: **skills help, gates enforce.** Each gate check is a Python script th
 
 | Path | Content |
 | --- | --- |
-| `skills/` | 13 skills (SKILL.md, same format for Claude Code and opencode): intake, mockup, feedback-round, epic-breakdown, refine-ticket, triage-bug, data-dictionary, plan-ticket, review-pr, classify-pr, risk-log, go-live-check, status-report |
-| `harness/` | Python package and `adlc` CLI (stdlib + PyYAML): `risk`, `gate`, `plan check`, `dor`, `overlap`, `claims`, `dict`, `page check`, `testguard`, `hook`, `template` |
+| `skills/` | 15 skills (SKILL.md, same format for Claude Code and opencode): intake, mockup, feedback-round, epic-breakdown, refine-ticket, estimate-ticket, agent-build, triage-bug, data-dictionary, plan-ticket, review-pr, classify-pr, risk-log, go-live-check, status-report |
+| `harness/` | Python package and `adlc` CLI (stdlib + PyYAML): `risk`, `gate`, `plan check`, `dor`, `estimate` (ticket, sprint, calibrate), `overlap`, `claims`, `dict`, `page check`, `testguard`, `hook`, `template` |
 | `harness/templates/` | Confluence project page, story and bug tickets, ticket plan, REVIEW.md, review report, data dictionary example, CONSTITUTION, AGENTS.md, CLAUDE.md, `adlc.yaml`, risk map, eval report, managed settings (Claude Code and opencode) |
 | `hooks/` | Claude Code hooks: claim warning and test guard before Edit/Write, claims refresh at session start |
 | `opencode/plugins/` | Same claim warning and test guard for opencode |
 | `.claude-plugin/` | Claude Code plugin and marketplace manifests (passed `claude plugin validate`) |
 | `install.sh` | CLI + opencode install |
-| `tests/` | 41 pytest tests (all pass) |
+| `tests/` | 57 pytest tests (all pass) |
 
 See `README.md` for install and usage.
 
@@ -69,6 +71,7 @@ See `README.md` for install and usage.
 - Production-gate hook, policy skills, metrics mapping (gap items 9, 10, 12).
 - Automated KPI collection (the `status-report` skill compiles them by hand through MCPs).
 - Collibra export of the dictionary.
+- Agent-track pickup automation: a Jenkins job (or Jira automation webhook) that starts `agent-build` headless under the agent account when an agent-track ticket passes `adlc dor`. The skill, routing, estimate and calibration are in v0.3; the trigger needs support (Jira automation, Jenkins credentials for the agent account).
 
 ## 4. Next steps
 
@@ -90,7 +93,8 @@ See `README.md` for install and usage.
 ### Step C: request pack for support teams
 
 **Jira**
-- Custom fields on Story, Task and Bug: Acceptance criteria, Test plan, Data points, Code areas, Overlap check, Predicted risk class (select: Low, Medium, High), DoR confirmed by (user picker), Steps to reproduce, Expected behaviour.
+- Custom fields on Story, Task and Bug: Acceptance criteria, Test plan, Data points, Code areas, Overlap check, Predicted risk class (select: Low, Medium, High), DoR confirmed by (user picker), Steps to reproduce, Expected behaviour, Estimate drivers (labels or multi-select: evals, data, integration, migration, ui), Executor (select: Agent, Developer).
+- Time tracking enabled on the project (original estimate and logged time), and an "In Review" status between In Progress and Done so `adlc estimate calibrate` can measure developer time up to the PR.
 - Workflow: "To Do → In Progress" requires the DoR fields (Story/Task) or the bug fields (Bug). Native field configuration plus transition screens may be enough; richer conditions need ScriptRunner, JSU or similar. Ask which is installed.
 - Initiative level above Epics (Plans / Advanced Roadmaps) if not already set up; Initiative transitions require the Confluence page link and sponsor.
 

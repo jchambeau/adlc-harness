@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 from . import config as config_mod
-from . import dictionary, dor, gitdiff, globs, overlap, page, risk, testguard
+from . import dictionary, dor, estimate, gitdiff, globs, overlap, page, risk, testguard
 
 
 def _emit(obj, fmt: str, text: str) -> None:
@@ -203,11 +203,84 @@ def cmd_testguard(a, cfg) -> int:
 
 def cmd_dor(a, cfg) -> int:
     issue = _load_json(a.issue_file) if a.issue_file else _jira(cfg).issue(a.ticket)
-    problems = dor.check(issue, cfg.jira_fields)
+    est = estimate.settings(cfg.estimate)
+    bug = dor.issue_type(issue) == "bug"
+    who = "developer" if bug else estimate.executor_of(issue, cfg.jira_fields, est)
+    # Agent-track tickets skip grooming, so they need no estimate: the DoR is the go signal.
+    problems = dor.check(issue, cfg.jira_fields,
+                         require_estimate=bool(est["required_for_dor"]) and who == "developer")
     key = issue.get("key", a.ticket or "issue")
-    _emit({"key": key, "ready": not problems, "problems": problems}, a.format,
-          f"{key}: READY" if not problems else f"{key}: NOT READY" + "".join(f"\n  - {p}" for p in problems))
+    track = ("agent track: an agent picks it up now, no grooming" if who == "agent"
+             else "developer track: groom, estimate, plan into a sprint")
+    _emit({"key": key, "ready": not problems, "problems": problems, "executor": who}, a.format,
+          f"{key}: READY ({track})" if not problems
+          else f"{key}: NOT READY ({track})" + "".join(f"\n  - {p}" for p in problems))
     return 0 if not problems else 1
+
+
+# ---------- estimate ----------
+
+ESTIMATE_FIELDS = ["summary", "status", "issuetype", "timeoriginalestimate", "timespent",
+                   "aggregatetimespent", "resolutiondate", "timetracking"]
+
+
+def _issues(a, cfg, jql: str, fields: list[str], expand: str | None = None) -> list[dict]:
+    if a.issues_file:
+        data = _load_json(a.issues_file)
+        return data.get("issues", data) if isinstance(data, dict) else data
+    if cfg.jira.get("project") and "project" not in jql.lower():
+        jql = f"project = {cfg.jira['project']} AND ({jql})"
+    return _jira(cfg).search(jql, fields, limit=a.limit, expand=expand)
+
+
+def cmd_estimate(a, cfg) -> int:
+    s = estimate.settings(cfg.estimate)
+    fm = cfg.jira_fields
+    jira_fields = ESTIMATE_FIELDS + ["assignee"] + [fm.get(n, n) for n in ("risk_class", "estimate_drivers", "executor")]
+
+    if a.action == "calibrate":
+        issues = _issues(a, cfg, a.jql or "statusCategory = Done AND resolved >= -90d", jira_fields, "changelog")
+        res = estimate.calibrate(estimate.samples(issues, fm, s, cfg.roles.get("agents", [])), s)
+        _emit(res, a.format, estimate.calibration_summary(res))
+        return 0
+
+    if a.action == "sprint":
+        if not (a.issues_file or a.jql):
+            print("sprint needs --jql (e.g. 'sprint in openSprints()') or --issues-file", file=sys.stderr)
+            return 2
+        res = estimate.sprint_load(_issues(a, cfg, a.jql or "", jira_fields), fm, s,
+                                   a.dev_hours, a.review_hours)
+        _emit(res, a.format, estimate.sprint_summary(res))
+        return 1 if res["warnings"] else 0
+
+    # ticket estimate
+    issue = None
+    if a.issue_file or a.ticket:
+        issue = _load_json(a.issue_file) if a.issue_file else _jira(cfg).issue(a.ticket)
+    risk_class = a.risk_class or (dor.field(issue, "risk_class", fm) if issue else "")
+    drivers = a.drivers if a.drivers is not None else (estimate.drivers_of(issue, fm) if issue else [])
+    if not risk_class:
+        print("No risk class: pass --risk-class or set the ticket's predicted risk class first.", file=sys.stderr)
+        return 2
+    try:
+        est = estimate.compute(risk_class, drivers, a.unfamiliar, a.external_wait_days, a.team_hours, s)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    _emit(est.to_dict(), a.format,
+          estimate.summary(est, s))
+    if a.write:
+        if not a.ticket:
+            print("--write needs --ticket", file=sys.stderr)
+            return 2
+        extra = {}
+        if "estimate_drivers" in fm:
+            extra[fm["estimate_drivers"]] = ", ".join(est.drivers)
+        if "executor" in fm:
+            extra[fm["executor"]] = {"value": est.executor.title()}
+        _jira(cfg).set_original_estimate(a.ticket, est.jira_original_estimate, extra)
+        print(f"Wrote original estimate {est.jira_original_estimate} on {a.ticket}.")
+    return 0
 
 
 # ---------- data dictionary ----------
@@ -399,6 +472,24 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--issue-file")
     fmt(s)
     s.set_defaults(fn=cmd_dor)
+
+    s = sub.add_parser("estimate", help="time estimate for a ticket, sprint load, calibration from done tickets")
+    s.add_argument("action", nargs="?", choices=("ticket", "sprint", "calibrate"), default="ticket")
+    s.add_argument("--ticket")
+    s.add_argument("--issue-file", help="offline: one Jira issue as JSON")
+    s.add_argument("--risk-class", choices=("low", "medium", "high"), help="default: the ticket's predicted class")
+    s.add_argument("--drivers", nargs="*", help="evals, data, integration, migration, ui (default: from the ticket)")
+    s.add_argument("--unfamiliar", action="store_true", help="code the squad or the agent's context does not know well")
+    s.add_argument("--external-wait-days", type=float, default=0.0, help="waiting on another team (access, API)")
+    s.add_argument("--team-hours", type=float, help="the team's gut estimate, challenged against the model")
+    s.add_argument("--write", action="store_true", help="write the P50 as the Jira original estimate")
+    s.add_argument("--jql", help="sprint / calibrate: which tickets")
+    s.add_argument("--issues-file", help="offline: Jira search result (or a list of issues) as JSON")
+    s.add_argument("--limit", type=int, default=500)
+    s.add_argument("--dev-hours", type=float, help="sprint: developer capacity in hours")
+    s.add_argument("--review-hours", type=float, help="sprint: reviewer capacity in hours")
+    fmt(s)
+    s.set_defaults(fn=cmd_estimate)
 
     s = sub.add_parser("dict", help="data dictionary: validate, or diff against a base")
     s.add_argument("action", choices=("validate", "diff"))

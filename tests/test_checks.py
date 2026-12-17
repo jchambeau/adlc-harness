@@ -156,7 +156,7 @@ def test_risk_map_template_matches_defaults():
 def test_every_skill_has_frontmatter():
     import re
     skills = sorted((ROOT / "skills").glob("*/SKILL.md"))
-    assert len(skills) == 13
+    assert len(skills) == 15
     for s in skills:
         head = s.read_text().split("---")[1]
         meta = yaml.safe_load(head)

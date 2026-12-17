@@ -51,15 +51,23 @@ class Jira(Rest):
     def issue(self, key: str) -> dict:
         return self.get(f"/rest/api/2/issue/{key}")
 
-    def search(self, jql: str, fields: list[str], limit: int = 200) -> list[dict]:
+    def search(self, jql: str, fields: list[str], limit: int = 200, expand: str | None = None) -> list[dict]:
         out, start = [], 0
         while True:
-            page = self.get("/rest/api/2/search", jql=jql, fields=",".join(fields),
-                            startAt=start, maxResults=min(100, limit - len(out)))
+            params = {"jql": jql, "fields": ",".join(fields), "startAt": start,
+                      "maxResults": min(100, limit - len(out))}
+            if expand:
+                params["expand"] = expand
+            page = self.get("/rest/api/2/search", **params)
             out += page.get("issues", [])
             start += len(page.get("issues", []))
             if start >= page.get("total", 0) or len(out) >= limit or not page.get("issues"):
                 return out
+
+    def set_original_estimate(self, key: str, original: str, extra_fields: dict | None = None) -> None:
+        """Write Jira's time-tracking original estimate (e.g. '4h 30m') and optional fields."""
+        fields = {"timetracking": {"originalEstimate": original}, **(extra_fields or {})}
+        self.request("PUT", f"/rest/api/2/issue/{key}", body={"fields": fields})
 
     def in_progress_with_areas(self) -> dict[str, dict]:
         """Open tickets (To Do and In Progress) with their declared code areas."""

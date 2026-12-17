@@ -18,6 +18,9 @@ jira:
     dor_confirmed_by: customfield_10107
     repro_steps: customfield_10108
     expected_behaviour: customfield_10109
+    estimate_drivers: customfield_10110   # labels or text: evals, data, integration, migration, ui
+    executor: customfield_10111           # select: Agent, Developer (track)
+    # The estimate itself uses Jira's built-in time tracking (original estimate).
 
 bitbucket:
   base_url: https://bitbucket.example.com
@@ -47,3 +50,37 @@ risk:
     medium_max_files: 8
 
 dictionary_dir: data/dictionary
+
+# Track and time estimate (adlc estimate). Defaults shown; tune with `adlc estimate calibrate`.
+estimate:
+  dev_hours:                 # developer hours, In Progress to PR ready (review excluded), by class
+    low:    {plan: 0.5, build: 1.5}
+    medium: {plan: 1.0, build: 3.0}
+    high:   {plan: 2.0, build: 5.0}
+  dev_budget_hours: {low: 3, medium: 6, high: 10}  # over it: not atomic, split
+  drivers:                   # add-on hours when a driver applies
+    evals:       {hours: 3.0}
+    data:        {hours: 2.0}
+    integration: {hours: 2.0}
+    migration:   {hours: 2.0}
+    ui:          {hours: 1.5}
+  unfamiliar_multiplier: 1.5 # on the build phase
+  spread: {low: 1.5, medium: 1.8, high: 2.2}       # P85 = P50 x spread
+  review_hours: {low: 0, medium: 1.5, high: 3}     # counted apart from dev time
+  review_wait_days: {low: 0, medium: 0.5, high: 1}
+  focus_hours_per_day: 5
+  workday: [9, 18]
+  sprint_days: 10            # a ticket must finish inside a sprint
+  challenge_ratio: 2         # team estimate outside [P50/2, P85x2] must be justified
+  required_for_dor: true     # developer-track stories need an original estimate
+  active_statuses: [In Progress]
+  review_statuses: [In Review, Code Review, Review]
+  min_samples: 5
+  agent:                     # agent track: who builds without a developer
+    enabled: true
+    classes: [low]
+    allow_drivers: []
+    allow_unfamiliar: false
+    human_hours: 0.25        # plan check + post-merge sample
+    budget_minutes: 60       # then hand back to a developer
+    fallback_rate: 0.3       # share handed back; calibrated

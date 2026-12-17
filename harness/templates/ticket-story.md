@@ -32,6 +32,12 @@ tests/<module>/**
 
 **Predicted risk class:** low | medium | high
 
+**Drivers:** <evals, data, integration, migration, ui, unfamiliar code, or none>
+
+**Track** (from `adlc estimate`): agent | developer
+- Agent: low risk, no driver. A coding agent builds it as soon as this DoR passes; no grooming, no estimate needed.
+- Developer: groomed. Developer time (Jira original estimate): <P50>h, up to <P85>h, within the <budget>h budget for its class. Team gut estimate: <h>; challenge resolved: <what was added, or why the team differs>.
+
 **Hypotheses:** <new shortcuts, added to the project log as H-xx>
 
 **DoR confirmed by:** <the human who read the above, not the agent that wrote it>
